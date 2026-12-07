@@ -475,3 +475,13 @@ main#view { padding: var(--sp-200) var(--sp-200) 180px; gap: var(--sp-300); }
 /* scroll-edge effect: frosted bar once content slides under the toolbar */
 .toolbar { transition: background .3s var(--ease), box-shadow .3s var(--ease); }
 body.scrolled .toolbar { background: color-mix(in srgb, var(--ios-bg) 78%, transparent); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); box-shadow: 0 .5px 0 var(--ios-sep); }
+/* update loading */
+.update:disabled { opacity: 1; }
+.spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; display: inline-block; animation: spin .8s linear infinite; flex: none; }
+.spinner-lg { width: 32px; height: 32px; border-width: 3px; color: var(--icon-info); }
+@keyframes spin { to { transform: rotate(360deg); } }
+.updating-screen { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(0,0,0,.32); animation: fade .3s var(--ease); }
+.updating-card { display: grid; justify-items: center; gap: var(--sp-100); padding: var(--sp-300) var(--sp-400); border-radius: 24px; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: spin 1.6s linear infinite !important; } }
+.updating-screen { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.updating-card { background: var(--glass-strong); min-width: 240px; }

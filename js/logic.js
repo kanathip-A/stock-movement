@@ -1,4 +1,4 @@
-import { DCLogic } from './dc.js';
+import { DCLogic } from './dc.js?v=2026-12-07.1';
 
 const ITEMS = [
   {shelf:'ของแห้ง', code:'RM00051', name:'ข้าวสารญี่ปุ่น 5KG. 5pk/sac', sys:4500, bigUnit:'กระสอบ25กก.', bigSize:25000, smallUnit:'กรัม', rate:1500, pdfUnit:'ถุง5กก.', pdfDiv:5000},
@@ -97,9 +97,26 @@ class Component extends DCLogic {
       this.setState({updateV: j.v});
     }).catch(()=>{});
   }
-  doUpdate(v){ location.replace(location.pathname + '?v=' + encodeURIComponent(v || Date.now())); }
+  async doUpdate(v){
+    if(this.state.updating) return;
+    this.setState({updating:true});
+    const t0 = Date.now();
+    try{
+      // ล้างแคชเก่า แล้วโหลดไฟล์ใหม่ทั้งหมดก่อนรีโหลด (กันได้ไฟล์ JS เก่าจากแคช)
+      if('serviceWorker' in navigator){ const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r=>r.unregister())); }
+      if(window.caches){ const ks = await caches.keys(); await Promise.all(ks.map(k=>caches.delete(k))); }
+      const files = ['index.html','version.json','manifest.json','css/styles.css','js/app.js','js/logic.js','js/dc.js'];
+      await Promise.race([
+        Promise.all(files.map(f=>fetch(f, {cache:'reload'}).catch(()=>{}))),
+        new Promise(r=>setTimeout(r, 8000))
+      ]);
+    }catch(e){}
+    const wait = 700 - (Date.now() - t0);
+    if(wait > 0) await new Promise(r=>setTimeout(r, wait));
+    location.replace(location.pathname + '?v=' + encodeURIComponent(v || Date.now()));
+  }
   componentDidMount(){
-    this.APP_VERSION = '2026-11-21.1';
+    this.APP_VERSION = '2026-12-07.1';
     try{
       const H=document.head, add=(tag,a)=>{ if(H.querySelector(tag+'[rel="'+a.rel+'"],'+tag+'[name="'+a.name+'"]')) return; const e=document.createElement(tag); Object.keys(a).forEach(k=>a[k]!=null&&e.setAttribute(k,a[k])); H.appendChild(e); };
       const base='ic'+'on-';
@@ -247,12 +264,29 @@ class Component extends DCLogic {
     this._draftT = setTimeout(()=>{
       const s = this.state;
       const at = Number(s.editAt || Date.now());
-      const body = {rounds:s.rounds||{}, salesByDate:s.salesByDate||{}, period:s.period, date:s.date, at};
+      const body = this.draftBody(at, 14);
       this.setState({draftMsg:'กำลังเก็บงานค้างขึ้นระบบ…', draftOk:true});
       this.passApi({action:'savedraft', branch:code, at, json:JSON.stringify(body)})
         .then(()=>this.setState({draftOk:true, draftMsg:'เก็บงานค้างไว้บนระบบแล้ว ' + new Date(at).toLocaleTimeString('th-TH') + ' · เข้ารหัส ' + code + ' ที่เครื่องไหนก็ทำต่อได้'}))
         .catch(()=>this.setState({draftOk:false, draftMsg:'เก็บงานค้างขึ้นระบบไม่สำเร็จ · ข้อมูลยังอยู่ในเครื่องนี้ จะลองใหม่เมื่อแก้ไขครั้งถัดไป'}));
     }, 1600);
+  }
+  // งานค้างส่งเฉพาะรอบล่าสุด: ช่องเดียวใน Google Sheet เก็บได้ไม่เกิน 50,000 ตัวอักษร
+  // (ส่งทั้งประวัติเมื่อไหร่ บันทึกไม่ผ่าน เครื่องอื่นจึงดึงงานไม่ได้) · รอบเก่ากว่านี้อยู่บน Sheet แล้ว
+  draftBody(at, days){
+    const s = this.state;
+    const keep = (obj)=>{
+      const out = {};
+      const cut = addDays(iso(new Date()), -days);
+      Object.keys(obj||{}).forEach(k=>{
+        const d = k.charAt(0) === 'W' ? k.slice(1) : k;
+        if(d >= cut || d === s.date) out[k] = obj[k];
+      });
+      return out;
+    };
+    const body = {rounds:keep(s.rounds), salesByDate:keep(s.salesByDate), period:s.period, date:s.date, at};
+    if(days > 3 && JSON.stringify(body).length > 45000) return this.draftBody(at, Math.floor(days/2));
+    return body;
   }
   restoreDraft(code){
     if(!code) return;
@@ -263,16 +297,20 @@ class Component extends DCLogic {
         try{ dr = d && d.json ? JSON.parse(d.json) : null; }catch(e){}
         if(!dr || !dr.rounds){ this.setState({draftMsg:''}); return; }
         const localAt = Number(this.state.editAt||0);
-        if(Number(dr.at||0) <= localAt){
+        const srvNewer = Number(dr.at||0) > localAt;
+        const localR = this.state.rounds||{}, localS = this.state.salesByDate||{};
+        // รอบที่เครื่องนี้ไม่มี ดึงมาเสมอ · รอบที่มีทั้งสองฝั่ง ใช้ฝั่งที่แก้ล่าสุด
+        const missing = Object.keys(dr.rounds).filter(k=>!(k in localR));
+        if(!srvNewer && !missing.length){
           this.setState({draftOk:true, draftMsg:'เครื่องนี้มีข้อมูลใหม่กว่าบนระบบ ทำต่อได้เลย'});
           this.queueDraft();
           return;
         }
         this.persist({
-          rounds: {...(this.state.rounds||{}), ...dr.rounds},
-          salesByDate: {...(this.state.salesByDate||{}), ...(dr.salesByDate||{})},
-          period: dr.period || this.state.period,
-          date: dr.date || this.state.date,
+          rounds: srvNewer ? {...localR, ...dr.rounds} : {...dr.rounds, ...localR},
+          salesByDate: srvNewer ? {...localS, ...(dr.salesByDate||{})} : {...(dr.salesByDate||{}), ...localS},
+          period: srvNewer ? (dr.period || this.state.period) : this.state.period,
+          date: srvNewer ? (dr.date || this.state.date) : this.state.date,
           editAt: Number(dr.at||0),
           draftOk: true,
           draftMsg: 'ดึงงานที่ค้างไว้จากเครื่องก่อนหน้ามาแล้ว (' + new Date(Number(dr.at)).toLocaleString('th-TH') + ') ทำต่อได้เลย'
@@ -1321,7 +1359,7 @@ class Component extends DCLogic {
 
       loggedIn: !!auth, loggedOut: !auth, isAdmin, isStaff, isSuper,
       userLabel: auth ? auth.u : '',
-      appVersion: '2026-11-21.1', hasUpdate: !!s.updateV, applyUpdate: ()=>this.doUpdate(s.updateV),
+      appVersion: '2026-12-07.1', hasUpdate: !!s.updateV, updating: !!s.updating, applyUpdate: ()=>this.doUpdate(s.updateV),
       loginU: s.loginU, loginP: s.loginP, loginErr: s.loginErr, hasLoginErr: !!s.loginErr,
       setLoginU: e=>this.setState({loginU:e.target.value, loginErr:''}),
       setLoginP: e=>this.setState({loginP:e.target.value, loginErr:''}),

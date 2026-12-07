@@ -1,4 +1,4 @@
-import { Component, addDays, iso, parseISO, thShort, nf, DOW_FULL } from './logic.js';
+import { Component, addDays, iso, parseISO, thShort, nf, DOW_FULL } from './logic.js?v=2026-12-07.1';
 
 /* ---------------- helpers ---------------- */
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -622,11 +622,12 @@ function render() {
     else if (v.isHistory) body = viewHistory(v);
     else if (v.isSync) body = viewAdmin(v);
     html = viewHeader(v)
-      + (v.hasUpdate ? `<button class="update" ${on(v.applyUpdate)}>${icon('sync', 'i i-16')}มีเวอร์ชันใหม่ · แตะเพื่ออัปเดต</button>` : '')
+      + (v.hasUpdate || v.updating ? `<button class="update" ${on(v.applyUpdate)} ${v.updating ? 'disabled aria-busy="true"' : ''}>${v.updating ? '<span class="spinner" aria-hidden="true"></span>กำลังอัปเดต…' : `${icon('sync', 'i i-16')}มีเวอร์ชันใหม่ · แตะเพื่ออัปเดต`}</button>` : '')
       + `<main id="view">${body}<div class="t-cap5 muted" style="text-align:center">เวอร์ชัน ${esc(v.appVersion)}</div></main>`
       + viewDock(v);
   }
-  morph(root, html + (v.loggedIn ? overlays(v) : ''));
+  morph(root, html + (v.loggedIn ? overlays(v) : '')
+    + (v.updating ? `<div class="updating-screen" role="status" aria-live="polite"><div class="updating-card glass-panel"><span class="spinner spinner-lg" aria-hidden="true"></span><div class="t-title3">กำลังอัปเดตแอป</div><div class="t-cap5 muted">รอสักครู่ ข้อมูลที่นับไว้ไม่หาย</div></div></div>` : ''));
   document.body.classList.toggle('locked', !!(v.padOpen || v.histOpen || v.calOpen || v.branchOpen || v.reportOpen || ui.account));
 
   if (fk) {
